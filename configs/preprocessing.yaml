@@ -15,7 +15,7 @@ source:
 paths:
   train_csv: "data/train_hand_keypoints.csv"
   test_csv: "data/test_hand_keypoints.csv"
-  output_dir: "artifacts/preprocessing_w48_s8"
+  output_dir: "artifacts/preprocessing_w48_s4"
 
 split:
   seed: 42
@@ -37,7 +37,7 @@ features:
 
 sequence:
   window_size: 48
-  stride: 8
+  stride: 4
 
 processing:
   csv_chunk_size: 5000
