@@ -390,10 +390,10 @@ def process_video(
     for _, indices in frame.groupby("segment_id", sort=False).groups.items():
         rows = np.asarray(list(indices), dtype=int)
         left[rows], left_imputed[rows] = interpolate_short_gaps(
-            left_raw[rows], left_present[rows], timestamps[rows], interpolation_max_seconds
+            left_raw[rows], left_present[rows], timestamps[rows], interpolation_max_seconds, right_present[rows]
         )
         right[rows], right_imputed[rows] = interpolate_short_gaps(
-            right_raw[rows], right_present[rows], timestamps[rows], interpolation_max_seconds
+            right_raw[rows], right_present[rows], timestamps[rows], interpolation_max_seconds, left_present[rows]
         )
 
     left_valid = left_present | left_imputed.astype(bool)
