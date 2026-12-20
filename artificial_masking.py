@@ -18,7 +18,7 @@ def mask_one(points, detected, other, times, seconds):
     masked[1:-1] = 0
     present = detected.copy()
     present[1:-1] = False
-    filled, flags = interpolate_short_gaps(masked, present, times, seconds, other)
+    filled, flags = interpolate_short_gaps(masked, present, times, seconds)
     if flags[[0, -1]].any():
         raise ValueError("Unexpected artificial imputation mask")
     return filled[1:-1], flags[1:-1].astype(bool)
@@ -53,35 +53,93 @@ def candidates():
                         yield name, segment, frames[i], points[sl].copy(), visible[sl].copy(), times[sl].copy()
 
 
-def draw(ax, points, color):
+GREEN, RED = "#13834a", "#d52132"
+
+
+def draw(ax, points, color, style="-"):
     for a, b in HAND_CONNECTIONS:
-        ax.plot(*points[[a, b], :2].T, color=color, linewidth=1.2)
-    ax.scatter(*points[:, :2].T, color=color, s=9)
+        ax.plot(*points[[a, b], :2].T, color=color, linestyle=style, linewidth=1.4)
+    ax.scatter(*points[:, :2].T, color=color, s=9 if color == GREEN else 4, zorder=3)
 
 
-def illustrate(size, examples):
-    fig, axes = plt.subplots(2, 4, figsize=(14, 7))
-    for row, (record, truth, other, pred) in enumerate(examples):
-        idx = record["offset"]
-        low, high = np.vstack([truth, other, pred]).min(0), np.vstack([truth, other, pred]).max(0)
-        pad = max(high[:2] - low[:2]) * .12
-        for col, title in enumerate(["Original", "Masked", "Interpolated", "Overlay"]):
-            ax = axes[row, col]
-            draw(ax, other, "#148447")
-            if col in (0, 3):
-                draw(ax, truth, "#148447")
-            if col in (2, 3):
-                draw(ax, pred, "#da2431")
-            ax.set_aspect("equal")
-            ax.set(xlim=(low[0]-pad, high[0]+pad), ylim=(high[1]+pad, low[1]-pad))
-            ax.axis("off")
-            if row == 0:
-                ax.set_title(title)
-        label = "Sai số thấp" if not row else "Sai số cao"
-        axes[row, 0].text(0, -.08, f"{label} · mẫu {record['sample']} · frame {record['start_frame'] + idx}\n"
-                          f"Mean Euclidean Error = {record['error']:.5f}", transform=axes[row, 0].transAxes)
-    fig.suptitle(f"Gap {size} frame · Xanh lá = gốc · Đỏ = nội suy")
-    save_plot(fig, f"masking_example_{size:02d}")
+def illustrate(examples):
+    # Lock the view within each row and use a shared scale across rows.
+    bounds = []
+    for row in range(2):
+        xy = np.vstack([hand for item in examples[row::2] for hand in item[1:]])[:, :2]
+        bounds.append((xy.min(0), xy.max(0)))
+    width, height = np.max([hi - lo for lo, hi in bounds], axis=0) * 1.08
+    panel_height = 2.1 * height / width
+    fig, axes = plt.subplots(2, len(GAP_LENGTHS), figsize=(15.5, 2 * panel_height + 1.95))
+    fig.subplots_adjust(left=.046, right=.995, top=1-.43/fig.get_figheight(),
+                        bottom=.85/fig.get_figheight(), wspace=.03, hspace=.56/panel_height)
+    dashed = (0, (2.4, 1.5))
+    for i, (record, truth, other, pred) in enumerate(examples):
+        col, row = divmod(i, 2)
+        lo, hi = bounds[row]
+        ax = axes[row, col]
+        x, y = (lo + hi) / 2
+        ax.set(xlim=(x-width/2, x+width/2), ylim=(y+height/2, y-height/2), aspect="equal")
+        ax.axis("off")
+        draw(ax, other, GREEN)
+        draw(ax, truth, GREEN)
+        draw(ax, pred, RED, dashed)
+        if row == 0:
+            ax.set_title(f"Gap = {record['frames']}", fontsize=17, weight="bold")
+        if col == 0:
+            ax.text(-.13, .5, ("Sai số thấp", "Sai số cao")[row], rotation=90,
+                    va="center", ha="center", transform=ax.transAxes, fontsize=16, weight="bold")
+        ax.text(.5, -.04, f"MEE = {record['error']:.5f}", transform=ax.transAxes,
+                ha="center", va="top", fontsize=14)
+    handles = [plt.Line2D([], [], color=GREEN, lw=2, marker="o", label="Khung xương gốc"),
+               plt.Line2D([], [], color=RED, lw=2, linestyle=dashed, label="Khung xương nội suy")]
+    fig.legend(handles=handles, loc="lower center", ncol=2, frameon=False, fontsize=16)
+    for ext in ("png", "pdf"):
+        fig.savefig(REPORT / f"artificial_masking_overlay.{ext}", dpi=300,
+                    facecolor="white", bbox_inches="tight", pad_inches=.07)
+    plt.close(fig)
+
+
+def plot_saved_examples():
+    """Compare the same target frame across all gaps for two saved samples."""
+    trials = pd.read_csv(REPORT / "masking_trials.csv")
+    scores = trials.pivot(index="sample", columns="frames", values="error")[GAP_LENGTHS]
+    means = scores.dropna().mean(axis=1)
+    if len(means) < 2:
+        raise ValueError("Need two complete samples across all gaps")
+    samples = [means.idxmin(), means.idxmax()]
+    records = trials.set_index(["frames", "sample"]).loc[
+        pd.MultiIndex.from_product([GAP_LENGTHS, samples])
+    ].reset_index()
+    # The one-frame gap identifies the common target in every nested window.
+    targets = records[records.frames == 1].set_index("sample")
+    videos = {}
+    for key in ("train_csv", "test_csv"):
+        for name, frame in _iter_videos(CONFIG["paths"][key], CONFIG["processing"]["csv_chunk_size"]):
+            if name in records.video.values:
+                videos[name] = frame.set_index("frame_index")
+    examples = []
+    for record in records.to_dict("records"):
+        start, size = record["start_frame"], record["frames"]
+        target = targets.loc[record["sample"]]
+        idx = int(target.start_frame - start)
+        if (record["video"] != target.video or record["hand"] != target.hand
+                or not 0 <= idx < size):
+            raise ValueError("Inconsistent target across masking windows")
+        window = videos[record["video"]].loc[range(start-1, start+size+1)]
+        side = record["hand"]
+        other = "right" if side == "left" else "left"
+        points = window[landmark_columns(side)].to_numpy(np.float32).reshape(-1, 21, 3)
+        pred, restored = mask_one(points, window[side+"_hand_detected"].to_numpy(bool),
+                                  window[other+"_hand_detected"].to_numpy(bool),
+                                  window.timestamp.to_numpy(), size / CONFIG["temporal"]["nominal_fps"])
+        distances = np.linalg.norm(pred[:, :, :2].astype(float) - points[1:-1, :, :2], axis=2)
+        if not restored.all() or not np.isclose(distances.mean(), record["error"], atol=1e-9, rtol=0):
+            raise ValueError(f"Cannot reproduce saved example {record['sample']} for gap {size}")
+        record["error"] = distances[idx].mean()
+        context = window[landmark_columns(other)].iloc[idx+1].to_numpy(np.float32).reshape(21, 3)
+        examples.append((record, points[idx+1], context, pred[idx]))
+    illustrate(examples)
 
 
 def main():
@@ -119,14 +177,14 @@ def main():
             trials.append((record, truth[offset], other[offset], pred[offset]))
         trials.sort(key=lambda item: item[0]["error"])
         pair = [trials[0], trials[-1]]
-        illustrate(size, pair)
-        examples.extend(t[0] for t in pair)
+        examples.extend(pair)
         diff = np.concatenate(errors)
         summary.append([size, seconds, len(selected), 100 * len(diff) / (size * len(selected)),
                         np.abs(diff).mean(), np.sqrt(np.square(diff).mean()),
                         np.linalg.norm(diff, axis=2).mean()])
     pd.DataFrame(detail).to_csv(REPORT / "masking_trials.csv", index=False)
-    pd.DataFrame(examples).to_csv(REPORT / "masking_examples.csv", index=False)
+    pd.DataFrame([t[0] for t in examples]).to_csv(REPORT / "masking_examples.csv", index=False)
+    plot_saved_examples()
     table = pd.DataFrame(summary, columns=["Gap Length (frames)", "Duration (s)", "Number of Samples",
                                            "Recovery Rate", "MAE", "RMSE", "Mean Euclidean Error"])
     table.to_csv(REPORT / "masking_error.csv", index=False)
@@ -141,4 +199,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--overlay-only", action="store_true", help="Plot the saved masking examples")
+    if parser.parse_args().overlay_only:
+        plot_saved_examples()
+    else:
+        main()
