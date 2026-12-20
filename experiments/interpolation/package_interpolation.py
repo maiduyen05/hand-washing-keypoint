@@ -3,7 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile, ZIP_STORED
 
-from prepare_interpolation import INTERPOLATION_MAX_SECONDS, OUTPUT, ROOT
+from .prepare_interpolation import INTERPOLATION_MAX_SECONDS, OUTPUT, ROOT
 
 ARCHIVE = OUTPUT.parent / "kaggle_interpolation_w48_s4.zip"
 

@@ -1,4 +1,4 @@
-﻿"""Offline hand-washing demo. Run with .venv\Scripts\python.exe demo.py"""
+"""Offline hand-washing demo."""
 import argparse
 from functools import lru_cache
 from tempfile import NamedTemporaryFile

@@ -15,7 +15,6 @@ from .normalization import (
     INTRA_HAND_PAIRS,
     TIP_INDICES,
     bone_vectors,
-    hand_scale,
     normalize_single_hand,
     pair_distances,
     palm_center,

@@ -9,12 +9,14 @@ from src.config import load_config
 from src.pipeline import prepare, validate_artifacts
 
 INTERPOLATION_MAX_SECONDS = [0, 0.0625, 0.125, 0.25, 0.375, 0.5, 0.75, 1.0]
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "artifacts/interpolation_w48_s4"
 
 
 def main():
     config = load_config(ROOT / "configs/preprocessing.yaml")
+    if (config["sequence"]["window_size"], config["sequence"]["stride"]) != (48, 4):
+        raise ValueError("The paired interpolation experiment requires W48/S4")
     source = Path(config["paths"]["output_dir"])
     windows = pd.read_parquet(source / "window_index.parquet")
     columns = ["video_name", "frame_index", "participant_id", "split", "fold",
@@ -41,6 +43,13 @@ def main():
             cross != ((left | li) & (right | ri))
         ).any() or (limit == 0 and (li | ri).any()):
             raise ValueError(f"Invalid masks at {limit}")
+        metadata = {
+            "interpolation_max_seconds": limit,
+            "require_other_detected": True,
+            "window_size": config["sequence"]["window_size"],
+            "stride": config["sequence"]["stride"],
+        }
+        (target / "experiment.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
         print("Validated", limit, flush=True)
 
 

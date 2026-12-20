@@ -36,7 +36,7 @@ def split(config: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _iter_videos(path: str | Path, chunk_size: int) -> Iterator[tuple[str, pd.DataFrame]]:
+def iter_videos(path: str | Path, chunk_size: int) -> Iterator[tuple[str, pd.DataFrame]]:
     carry: pd.DataFrame | None = None
     for chunk in pd.read_csv(path, chunksize=chunk_size):
         if carry is not None:
@@ -83,7 +83,7 @@ def prepare(config: dict[str, Any]) -> dict[str, Any]:
     compression = config["processing"].get("parquet_compression", "zstd")
     try:
         for csv_path in (config["paths"]["train_csv"], config["paths"]["test_csv"]):
-            for video, raw in _iter_videos(csv_path, int(config["processing"]["csv_chunk_size"])):
+            for video, raw in iter_videos(csv_path, int(config["processing"]["csv_chunk_size"])):
 
                 # Bỏ qua video chưa đối chiếu được với Zenodo
                 if video not in metadata.index:
@@ -121,7 +121,7 @@ def prepare(config: dict[str, Any]) -> dict[str, Any]:
             window_writer.close()
     if window_writer is None:
         pd.DataFrame(columns=WINDOW_COLUMNS).to_parquet(window_path, index=False)
-        
+
     # Đảm bảo đã xử lý đủ số video có trong split manifest
     expected_videos = len(metadata)
 
@@ -130,7 +130,7 @@ def prepare(config: dict[str, Any]) -> dict[str, Any]:
             f"Preprocessing chưa hoàn chỉnh: "
             f"đã xử lý {video_count}/{expected_videos} video"
         )
-        
+
     return {
         "videos": video_count,
         "rows": row_offset,

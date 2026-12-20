@@ -10,6 +10,7 @@ def interpolate_short_gaps(
     present: np.ndarray,
     timestamps: np.ndarray,
     max_seconds: float,
+    other_present: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Interpolate only bounded missing runs whose elapsed time is within the limit.
 
@@ -21,8 +22,9 @@ def interpolate_short_gaps(
     timestamps = np.asarray(timestamps, dtype=np.float64)
     if points.ndim != 3 or points.shape[1:] != (21, 3):
         raise ValueError(f"Expected landmark shape (T, 21, 3), got {points.shape}")
-    if len(points) != len(present) or len(points) != len(timestamps):
-        raise ValueError("points, present and timestamps must have equal length")
+    other_present = np.asarray(other_present, dtype=bool)
+    if any(a.shape != (len(points),) for a in (present, other_present, timestamps)):
+        raise ValueError("Both original masks and timestamps must have shape (T,)")
 
     filled = points.copy()
     imputed = np.zeros(len(points), dtype=np.int8)
@@ -39,8 +41,11 @@ def interpolate_short_gaps(
         right = end
         if left < 0 or right >= len(points) or not present[left] or not present[right]:
             continue
+        # Only original detections of the opposite hand can support a gap.
+        if not other_present[start:end].all():
+            continue
         anchor_elapsed = float(timestamps[right] - timestamps[left])
-        
+
         # Duration of the missing samples themselves (not the two valid anchors).
         gap_duration = anchor_elapsed * (end - start) / (right - left)
         if anchor_elapsed <= 0 or gap_duration > max_seconds + 1e-9:

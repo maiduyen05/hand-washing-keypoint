@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from prepare_interpolation import INTERPOLATION_MAX_SECONDS, OUTPUT, ROOT
+from .prepare_interpolation import INTERPOLATION_MAX_SECONDS, OUTPUT, ROOT
 from src.config import load_config
 from src.feature_engineering import assign_segments
 

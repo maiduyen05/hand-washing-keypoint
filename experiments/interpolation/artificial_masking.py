@@ -2,12 +2,12 @@
 import numpy as np
 import pandas as pd
 
-from interpolation_stats import CONFIG, REPORT, runs, save_plot, trainval_manifest
+from .interpolation_stats import CONFIG, REPORT, runs, save_plot, trainval_manifest
 import matplotlib.pyplot as plt
 from src.feature_engineering import assign_segments, landmark_columns
 from src.imputation import interpolate_short_gaps
 from src.normalization import HAND_CONNECTIONS
-from src.pipeline import _iter_videos
+from src.pipeline import iter_videos
 
 
 def mask_one(points, detected, other, times, seconds):
@@ -18,7 +18,7 @@ def mask_one(points, detected, other, times, seconds):
     masked[1:-1] = 0
     present = detected.copy()
     present[1:-1] = False
-    filled, flags = interpolate_short_gaps(masked, present, times, seconds)
+    filled, flags = interpolate_short_gaps(masked, present, times, seconds, other)
     if flags[[0, -1]].any():
         raise ValueError("Unexpected artificial imputation mask")
     return filled[1:-1], flags[1:-1].astype(bool)
@@ -34,7 +34,7 @@ def candidates():
     manifest = trainval_manifest()
     width = max(GAP_LENGTHS) + 2
     for key in ("train_csv", "test_csv"):
-        for name, frame in _iter_videos(CONFIG["paths"][key], CONFIG["processing"]["csv_chunk_size"]):
+        for name, frame in iter_videos(CONFIG["paths"][key], CONFIG["processing"]["csv_chunk_size"]):
             if name not in manifest.index:
                 continue
             frame = frame.sort_values("frame_index").reset_index(drop=True)
@@ -115,7 +115,7 @@ def plot_saved_examples():
     targets = records[records.frames == 1].set_index("sample")
     videos = {}
     for key in ("train_csv", "test_csv"):
-        for name, frame in _iter_videos(CONFIG["paths"][key], CONFIG["processing"]["csv_chunk_size"]):
+        for name, frame in iter_videos(CONFIG["paths"][key], CONFIG["processing"]["csv_chunk_size"]):
             if name in records.video.values:
                 videos[name] = frame.set_index("frame_index")
     examples = []
